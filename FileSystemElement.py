@@ -61,7 +61,7 @@ class DirectoryElement(FileSystemElement):
 
     def get_subs_directory(self) -> DirectoryElement | None:
         subs_dir = self.file_system_path / "#subs"
-        if subs_dir.exists():
+        if subs_dir.exists() and subs_dir.is_dir():
             return DirectoryElement(subs_dir)
         else:
             return None
