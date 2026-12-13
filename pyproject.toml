@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# Let tests import FileSystemElement and SubsOrganizer from the project folder.
+pythonpath = ["."]
+testpaths = ["tests"]

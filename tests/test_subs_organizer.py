@@ -1,0 +1,212 @@
+"""End-to-end tests: build a small fake video folder, run subscopy on it,
+and check which subtitle files end up next to each .mkv file."""
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from SubsOrganizer import SubsOrganizer
+
+MakeFiles = Callable[..., list[Path]]
+Run = Callable[[Path], None]
+
+
+def files_in(folder: Path) -> set[str]:
+    """Names of the files (not folders) directly inside a folder."""
+    return {p.name for p in folder.iterdir() if p.is_file()}
+
+
+def test_subs_folder_next_to_mkv(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.mkv", "#subs/eng.S01E01.srt")
+
+    run_subscopy(tmp_path)
+
+    # Copied in from #subs, then copied again under the video's name.
+    assert files_in(tmp_path) == {
+        "Show.S01E01.mkv",
+        "eng.S01E01.srt",
+        "Show.S01E01.srt",
+    }
+    assert (tmp_path / "Show.S01E01.srt").read_text() == "eng.S01E01.srt"
+
+
+def test_only_matching_episode_is_copied(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files(
+        "Show/Season 1/Show.S01E02.1080p.mkv",
+        "Show/#subs/eng.S01E01.srt",
+        "Show/#subs/eng.S01E02.srt",
+        "Show/#subs/eng.S02E02.srt",
+    )
+
+    run_subscopy(tmp_path)
+
+    season = tmp_path / "Show/Season 1"
+    assert files_in(season) == {
+        "Show.S01E02.1080p.mkv",
+        "eng.S01E02.srt",
+        "Show.S01E02.1080p.srt",
+    }
+    assert (season / "Show.S01E02.1080p.srt").read_text() == "eng.S01E02.srt"
+
+
+def test_subs_loose_in_parent_folder_are_used(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Season 1/Show.S01E03.mkv", "Show.S01E03.eng.srt")
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Season 1/Show.S01E03.srt").read_text() == "Show.S01E03.eng.srt"
+
+
+def test_each_episode_gets_its_own_subs(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files(
+        "Show.S01E01.mkv",
+        "Show.S01E02.mkv",
+        "#subs/eng.S01E01.srt",
+        "#subs/eng.S01E02.srt",
+    )
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Show.S01E01.srt").read_text() == "eng.S01E01.srt"
+    assert (tmp_path / "Show.S01E02.srt").read_text() == "eng.S01E02.srt"
+
+
+def test_existing_subs_are_not_overwritten(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.mkv", "#subs/eng.S01E01.srt")
+    (tmp_path / "Show.S01E01.srt").write_text("my own subtitles")
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Show.S01E01.srt").read_text() == "my own subtitles"
+
+
+def test_existing_non_srt_subs_count_too(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.mkv", "Show.S01E01.sup", "#subs/eng.S01E01.srt")
+
+    run_subscopy(tmp_path)
+
+    assert not (tmp_path / "Show.S01E01.srt").exists()
+
+
+def test_srt_is_preferred_over_other_formats(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.mkv", "#subs/eng.S01E01.sup", "#subs/eng.S01E01.srt")
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Show.S01E01.srt").exists()
+    assert not (tmp_path / "Show.S01E01.sup").exists()
+
+
+def test_falls_back_to_other_formats(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.mkv", "#subs/eng.S01E01.sup")
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Show.S01E01.sup").read_text() == "eng.S01E01.sup"
+
+
+def test_movie_without_season_episode(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Movie (2020)/Movie.2020.1080p.mkv", "Movie (2020)/#subs/English.srt")
+
+    run_subscopy(tmp_path)
+
+    movie = tmp_path / "Movie (2020)"
+    assert (movie / "Movie.2020.1080p.srt").read_text() == "English.srt"
+
+
+def test_does_not_look_above_the_work_folder(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("work/Show.S01E01.mkv", "#subs/eng.S01E01.srt", "Show.S01E01.srt")
+
+    run_subscopy(tmp_path / "work")
+
+    assert files_in(tmp_path / "work") == {"Show.S01E01.mkv"}
+
+
+def test_no_subs_anywhere(
+    tmp_path: Path,
+    make_files: MakeFiles,
+    run_subscopy: Run,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_files("Show.S01E01.mkv", "notes.txt")
+
+    run_subscopy(tmp_path)
+
+    assert files_in(tmp_path) == {"Show.S01E01.mkv", "notes.txt"}
+    assert "No subs found" in capsys.readouterr().out
+
+
+def test_other_files_in_subs_folder_are_ignored(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.mkv", "#subs/readme.txt", "#subs/cover.jpg")
+
+    run_subscopy(tmp_path)
+
+    assert files_in(tmp_path) == {"Show.S01E01.mkv"}
+
+
+def test_running_twice_changes_nothing(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show/Season 1/Show.S01E01.mkv", "Show/#subs/eng.S01E01.srt")
+
+    run_subscopy(tmp_path)
+    after_first = files_in(tmp_path / "Show/Season 1")
+    run_subscopy(tmp_path)
+
+    assert files_in(tmp_path / "Show/Season 1") == after_first
+
+
+# --- Known problems ----------------------------------------------------------
+# These are marked xfail ("expected to fail"). pytest reports them as "xfailed"
+# without failing the run. When you fix the bug, the test starts passing;
+# then delete the @pytest.mark.xfail line so it guards against the bug coming back.
+
+
+@pytest.mark.xfail(
+    reason="iterdir() order isn't guaranteed; pick subs in sorted order", strict=False
+)
+def test_choice_between_several_subs_is_predictable(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files(
+        "Show.S01E01.mkv",
+        "#subs/b.S01E01.srt",
+        "#subs/a.S01E01.srt",
+        "#subs/c.S01E01.srt",
+    )
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Show.S01E01.srt").read_text() == "a.S01E01.srt"
+
+
+@pytest.mark.xfail(
+    reason="SubsOrganizer prints an error but then crashes with AttributeError",
+    strict=True,
+)
+def test_missing_work_folder_does_not_crash(tmp_path: Path) -> None:
+    missing = tmp_path / "does-not-exist"
+    SubsOrganizer(str(missing)).handle_dir_by_str(str(missing))
