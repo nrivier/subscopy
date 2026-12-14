@@ -10,9 +10,6 @@ class FileSystemElement:
     def __init__(self, path :Path):
         self.file_system_path = path
 
-    def __init(self, str_path:str) -> None:
-        self.file_system_path = Path(str_path)
-
     def __str__(self) -> str:
         return str(self.file_system_path.resolve())
 
@@ -41,7 +38,7 @@ class MkvFile(FileElement):
         super().__init__(path)
 
         if path.suffix.lower() !=  ".mkv":
-            raise ValueError(f"Invalid file type '{path.suffix}'. Expected a subtitle file")
+            raise ValueError(f"Invalid file type '{path.suffix}'. Expected a .mkv file")
 
 class DirectoryElement(FileSystemElement):
     def __init__(self, path :Path):
