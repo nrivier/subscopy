@@ -52,13 +52,10 @@ def rename_subs_for_mkv(mkv_file: FileElement, season_episode: tuple[int, int] |
 
 class SubsOrganizer:
     def __init__(self, str_path: str):
-        try:
-            self.str_path = str_path
-            self.work_dir = DirectoryElement(Path(str_path))
-        except FileNotFoundError:
-            print(f"{str_path} is not a directory")
+        self.str_path = str_path
+        self.work_dir = DirectoryElement(Path(str_path))
 
-    def handle_dir_by_str(self, str_path: str) -> None:
+    def handle_dir_by_str(self) -> None:
         self.handle_dir(self.work_dir)
 
     def handle_dir(self, folder: DirectoryElement) -> None:

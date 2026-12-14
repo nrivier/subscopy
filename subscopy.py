@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 from SubsOrganizer import SubsOrganizer
 
@@ -10,7 +11,8 @@ if __name__ == '__main__':
     else:
         work_dir_str = os.getcwd()
 
-    SubsOrganizer(work_dir_str).handle_dir_by_str(work_dir_str)
+    if Path(work_dir_str).is_dir():
+        SubsOrganizer(work_dir_str).handle_dir_by_str()
     print("===Completed!===")
 
 

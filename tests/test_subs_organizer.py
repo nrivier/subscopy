@@ -179,6 +179,21 @@ def test_running_twice_changes_nothing(
     assert files_in(tmp_path / "Show/Season 1") == after_first
 
 
+# --- Bad input ---------------------------------------------------------------
+
+
+def test_missing_work_folder_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        SubsOrganizer(str(tmp_path / "does-not-exist"))
+
+
+def test_file_instead_of_folder_raises(tmp_path: Path) -> None:
+    video = tmp_path / "Show.S01E01.mkv"
+    video.touch()
+    with pytest.raises(FileNotFoundError):
+        SubsOrganizer(str(video))
+
+
 # --- Known problems ----------------------------------------------------------
 # These are marked xfail ("expected to fail"). pytest reports them as "xfailed"
 # without failing the run. When you fix the bug, the test starts passing;
@@ -201,12 +216,3 @@ def test_choice_between_several_subs_is_predictable(
     run_subscopy(tmp_path)
 
     assert (tmp_path / "Show.S01E01.srt").read_text() == "a.S01E01.srt"
-
-
-@pytest.mark.xfail(
-    reason="SubsOrganizer prints an error but then crashes with AttributeError",
-    strict=True,
-)
-def test_missing_work_folder_does_not_crash(tmp_path: Path) -> None:
-    missing = tmp_path / "does-not-exist"
-    SubsOrganizer(str(missing)).handle_dir_by_str(str(missing))
