@@ -1,15 +1,15 @@
-"""Unit tests for FileSystemElement.py: classes, filters and season/episode parsing."""
+"""Unit tests for file_system_element.py: classes, filters and season/episode parsing."""
 
 from pathlib import Path
 
 import pytest
 
-from FileSystemElement import (
+from file_system_element import (
     CompositeFilter,
     DirectoryElement,
     FileElement,
     FileSystemElement,
-    MkvFile,
+    VideoFile,
     PreferredSubsFileFilter,
     SeasonEpisodeFilter,
     SpecifiedSeasonEpisodeFilter,
@@ -160,9 +160,9 @@ def test_mkv_file_checks_extension(tmp_path: Path) -> None:
     bad = tmp_path / "a.avi"
     good.touch()
     bad.touch()
-    MkvFile(good)  # no error
+    VideoFile(good)  # no error
     with pytest.raises(ValueError):
-        MkvFile(bad)
+        VideoFile(bad)
 
 
 def test_get_subs_directory(tmp_path: Path) -> None:

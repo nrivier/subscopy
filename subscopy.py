@@ -2,7 +2,7 @@ import os
 import sys
 from pathlib import Path
 
-from SubsOrganizer import SubsOrganizer
+from subs_organizer import SubsOrganizer
 
 if __name__ == '__main__':
     print("The command line arguments are as follows:" ,  sys.argv)

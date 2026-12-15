@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from SubsOrganizer import SubsOrganizer
+from subs_organizer import SubsOrganizer
 
 MakeFiles = Callable[..., list[Path]]
 Run = Callable[[Path], None]
