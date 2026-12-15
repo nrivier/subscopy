@@ -1,3 +1,4 @@
+import logging
 import shutil
 from pathlib import Path
 
@@ -14,7 +15,7 @@ def copy_subs_from_dir(from_dir: DirectoryElement, to_dir: DirectoryElement, sea
 
     srt_files_list = from_dir.get_all_file_system_elements_with_filter(CompositeFilter(filters))
     for srt_file in srt_files_list:
-        print(f'Copying {srt_file}')
+        logging.info(f'Copying {srt_file}')
         shutil.copy2(srt_file.file_system_path, to_dir.file_system_path)
         subs_copied = True
 
@@ -29,7 +30,7 @@ def has_subs_for_mkv(mkv_file: FileElement) -> bool:
 
 def rename_subs_for_mkv(mkv_file: FileElement, season_episode: tuple[int, int] | None) -> None:
     if has_subs_for_mkv(mkv_file):
-        print(f"Subs already exist for file {mkv_file}")
+        logging.info(f"Subs already exist for file {mkv_file}")
         return
     mkv_dir = DirectoryElement(mkv_file.file_system_path.parent)
     filters: list[FileSystemElementFilter] = [PreferredSubsFileFilter()]
@@ -43,12 +44,12 @@ def rename_subs_for_mkv(mkv_file: FileElement, season_episode: tuple[int, int] |
         srt_files_list = mkv_dir.get_all_file_system_elements_with_filter(CompositeFilter(filters))
 
     if not srt_files_list:
-        print (f"No subs found for file {mkv_file}")
+        logging.info (f"No subs found for file {mkv_file}")
         return
 
     srt_file = srt_files_list[0]
     destination_file_path = mkv_dir.file_system_path / f"{mkv_file.file_system_path.stem}{srt_file.file_system_path.suffix}"
-    print(f'Using {srt_file}')
+    logging.info(f'Using {srt_file}')
     shutil.copy2(srt_file.file_system_path, destination_file_path)
 
 
@@ -68,9 +69,9 @@ class SubsOrganizer:
             self.handle_mkv_file(FileElement(video_file))
 
     def handle_mkv_file(self, mkv_file: FileElement) -> None:
-        print("-------------------------------------------------------------------------------------------")
-        print(f"File: {mkv_file}")
-        print(f"Directory: {mkv_file.file_system_path.parent}")
+        logging.info("-------------------------------------------------------------------------------------------")
+        logging.info(f"File: {mkv_file}")
+        logging.info(f"Directory: {mkv_file.file_system_path.parent}")
         mkv_dir = DirectoryElement(mkv_file.file_system_path.parent)
         season_episode = get_season_episode(mkv_file)
         subs_copied: bool = False
@@ -85,7 +86,7 @@ class SubsOrganizer:
                 subs_copied = copy_subs_from_dir(d_dir_element, mkv_dir, season_episode) or subs_copied
 
         rename_subs_for_mkv(mkv_file, season_episode)
-        print("-------------------------------------------------------------------------------------------")
+        logging.info("-------------------------------------------------------------------------------------------")
 
 
 

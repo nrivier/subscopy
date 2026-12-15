@@ -14,7 +14,7 @@ class FileSystemElement:
         return str(self.file_system_path.resolve())
 
     def __repr__(self) -> str:
-        return type(self).__name__ + "(" + str(self.file_system_path) + ")"
+        return f"{type(self).__name__}({self.file_system_path!r})"
 
     def has_season_episode(self) -> bool:
         return SeasonEpisodeFilter().apply(self)
@@ -58,10 +58,7 @@ class DirectoryElement(FileSystemElement):
 
     def get_subs_directory(self) -> DirectoryElement | None:
         subs_dir = self.file_system_path / "#subs"
-        if subs_dir.exists() and subs_dir.is_dir():
-            return DirectoryElement(subs_dir)
-        else:
-            return None
+        return DirectoryElement(subs_dir) if subs_dir.exists() and subs_dir.is_dir() else None
 
 class FileSystemElementFilter(ABC):
     @abstractmethod
@@ -74,10 +71,7 @@ class FileTypeFilter(FileSystemElementFilter):
         self.file_types = file_types
 
     def __eq__(self, value: object, /) -> bool:
-        if isinstance(value, FileTypeFilter):
-            return self.file_types == value.file_types
-        else:
-            return False
+        return self.file_types == value.file_types if isinstance(value, FileTypeFilter) else False
 
     def apply(self, file_system_element :FileSystemElement) -> bool:
         return file_system_element.file_system_path.suffix.lower() in self.file_types
@@ -95,19 +89,11 @@ class PreferredSubsFileFilter(FileTypeFilter):
     def __init__(self) -> None:
         super().__init__(PREFERRED_SUBS_EXTENSIONS)
 
+SEASON_EPISODE_RE = re.compile(r"s(\d+)e(\d+)", re.IGNORECASE)
+
 def get_season_episode(file_system_element: FileSystemElement) -> tuple[int, int] | None:
-    if file_system_element.has_season_episode():
-        match = re.search(r"s(\d+)e(\d+)", file_system_element.file_system_path.name, re.IGNORECASE)
-
-        if match:
-            n = int(match.group(1))
-            m = int(match.group(2))
-            return n, m
-        else:
-            return None
-    else:
-        return None
-
+    match = SEASON_EPISODE_RE.search(file_system_element.file_system_path.name)
+    return (int(match[1]), int(match[2])) if match else None
 
 class SeasonEpisodeFilter(FileSystemElementFilter):
     def apply(self, file_system_element :FileSystemElement) -> bool:
