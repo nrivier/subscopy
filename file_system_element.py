@@ -1,5 +1,6 @@
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from pathlib import Path
 
 PREFERRED_SUBS_EXTENSIONS = [".srt"]
@@ -65,6 +66,9 @@ class FileSystemElementFilter(ABC):
     def apply(self, file_system_element: FileSystemElement) -> bool:
         pass
 
+def file_type_filter(file_types: list[str]) -> Callable[[FileSystemElement], bool]:
+    return lambda file_system_element: file_system_element.file_system_path.suffix.lower() in file_types
+
 class FileTypeFilter(FileSystemElementFilter):
 
     def __init__(self, file_types: list[str]):
@@ -76,14 +80,22 @@ class FileTypeFilter(FileSystemElementFilter):
     def apply(self, file_system_element :FileSystemElement) -> bool:
         return file_system_element.file_system_path.suffix.lower() in self.file_types
 
+def video_files_filter() -> Callable[[FileSystemElement], bool]:
+    return file_type_filter(VIDEO_EXTENSIONS)
 
 class VideoFileFilter(FileTypeFilter):
     def __init__(self) -> None:
         super().__init__(VIDEO_EXTENSIONS)
 
+def subs_files_filter() -> Callable[[FileSystemElement], bool]:
+    return file_type_filter(SUBS_EXTENSIONS)
+
 class SubsFileFilter(FileTypeFilter):
     def __init__(self) -> None:
         super().__init__(SUBS_EXTENSIONS)
+
+def preferred_subs_files_filter() -> Callable[[FileSystemElement], bool]:
+    return file_type_filter(PREFERRED_SUBS_EXTENSIONS)
 
 class PreferredSubsFileFilter(FileTypeFilter):
     def __init__(self) -> None:
@@ -95,10 +107,16 @@ def get_season_episode(file_system_element: FileSystemElement) -> tuple[int, int
     match = SEASON_EPISODE_RE.search(file_system_element.file_system_path.name)
     return (int(match[1]), int(match[2])) if match else None
 
+def season_episode_filter() -> Callable[[FileSystemElement], bool]:
+    return lambda file_system_element: bool(re.search(r"s\d+e\d+", file_system_element.file_system_path.name, re.IGNORECASE))
+
 class SeasonEpisodeFilter(FileSystemElementFilter):
     def apply(self, file_system_element :FileSystemElement) -> bool:
         return bool(re.search(r"s\d+e\d+", file_system_element.file_system_path.name, re.IGNORECASE))
 
+
+def specified_season_episode_filter(specific_season_episode: tuple[int,int]) -> Callable[[FileSystemElement, tuple[int,int]], bool]:
+    return lambda file_system_element, season_episode: get_season_episode(file_system_element) == specific_season_episode
 
 class SpecifiedSeasonEpisodeFilter(SeasonEpisodeFilter):
     def __init__(self, season_episode: tuple[int, int]):
@@ -106,13 +124,15 @@ class SpecifiedSeasonEpisodeFilter(SeasonEpisodeFilter):
         self.season_episode = season_episode
 
     def apply(self, file_system_element :FileSystemElement) -> bool:
-        if super().apply(file_system_element):
-           season_episode = get_season_episode(file_system_element)
-           if season_episode:
-               return season_episode == self.season_episode
-           else:
-               return False
-        return False
+       season_episode = get_season_episode(file_system_element)
+       if season_episode:
+           return season_episode == self.season_episode
+       else:
+           return False
+
+def composite_filter(filters: list[Callable[[FileSystemElement], bool]]) -> Callable[[FileSystemElement], bool]:
+    return lambda file_system_element: all(f(file_system_element) for f in filters)
+
 
 class CompositeFilter(FileSystemElementFilter):
     def __init__(self, filters: list[FileSystemElementFilter]):
