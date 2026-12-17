@@ -40,6 +40,6 @@ def run_subscopy() -> Callable[[Path], None]:
     """Run subscopy on a folder, the same way subscopy.py does."""
 
     def _run(work_dir: Path) -> None:
-        SubsOrganizer(str(work_dir)).handle_dir_by_str()
+        SubsOrganizer(str(work_dir)).run()
 
     return _run

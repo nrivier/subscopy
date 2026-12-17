@@ -1,6 +1,7 @@
 """End-to-end tests: build a small fake video folder, run subscopy on it,
 and check which subtitle files end up next to each .mkv file."""
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
@@ -147,14 +148,26 @@ def test_no_subs_anywhere(
     tmp_path: Path,
     make_files: MakeFiles,
     run_subscopy: Run,
-    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     make_files("Show.S01E01.mkv", "notes.txt")
 
-    run_subscopy(tmp_path)
+    with caplog.at_level(logging.INFO):
+        run_subscopy(tmp_path)
 
     assert files_in(tmp_path) == {"Show.S01E01.mkv", "notes.txt"}
-    assert "No subs found" in capsys.readouterr().out
+    assert "No subs found" in caplog.text
+
+
+def test_movie_with_no_subs(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    # No season/episode in the name, and nothing to copy: must not crash.
+    make_files("Movie.2020.mkv")
+
+    run_subscopy(tmp_path)
+
+    assert files_in(tmp_path) == {"Movie.2020.mkv"}
 
 
 def test_other_files_in_subs_folder_are_ignored(
@@ -179,6 +192,43 @@ def test_running_twice_changes_nothing(
     assert files_in(tmp_path / "Show/Season 1") == after_first
 
 
+def test_subs_in_a_sibling_folder_are_not_used(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    # Only the video's own folder and the folders above it are searched.
+    make_files("Season 1/Show.S01E01.mkv", "Season 2/#subs/eng.S01E01.srt")
+
+    run_subscopy(tmp_path)
+
+    assert files_in(tmp_path / "Season 1") == {"Show.S01E01.mkv"}
+
+
+def test_folder_named_like_the_work_folders_parent(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    # Regression test: the old loop compared folder *names*, so a folder
+    # called "TV" inside the work folder "TV/Shows" stopped the walk early.
+    make_files(
+        "TV/Shows/TV/Season 1/Show.S01E01.mkv",
+        "TV/Shows/#subs/eng.S01E01.srt",
+    )
+
+    run_subscopy(tmp_path / "TV" / "Shows")
+
+    season = tmp_path / "TV/Shows/TV/Season 1"
+    assert (season / "Show.S01E01.srt").read_text() == "eng.S01E01.srt"
+
+
+def test_upper_case_extensions(
+    tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
+) -> None:
+    make_files("Show.S01E01.MKV", "#subs/eng.S01E01.SRT")
+
+    run_subscopy(tmp_path)
+
+    assert (tmp_path / "Show.S01E01.SRT").read_text() == "eng.S01E01.SRT"
+
+
 # --- Bad input ---------------------------------------------------------------
 
 
@@ -194,15 +244,9 @@ def test_file_instead_of_folder_raises(tmp_path: Path) -> None:
         SubsOrganizer(str(video))
 
 
-# --- Known problems ----------------------------------------------------------
-# These are marked xfail ("expected to fail"). pytest reports them as "xfailed"
-# without failing the run. When you fix the bug, the test starts passing;
-# then delete the @pytest.mark.xfail line so it guards against the bug coming back.
+# --- Several matching subs -----------------------------------------------------
 
 
-@pytest.mark.xfail(
-    reason="iterdir() order isn't guaranteed; pick subs in sorted order", strict=False
-)
 def test_choice_between_several_subs_is_predictable(
     tmp_path: Path, make_files: MakeFiles, run_subscopy: Run
 ) -> None:

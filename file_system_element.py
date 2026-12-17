@@ -1,8 +1,11 @@
+import logging
 import re
-from abc import ABC, abstractmethod
 from collections.abc import Callable
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
+SeasonEpisode = tuple[int, int]
 PREFERRED_SUBS_EXTENSIONS = [".srt"]
 SUBS_EXTENSIONS = [*PREFERRED_SUBS_EXTENSIONS,  ".sup", ".sub", ".idx"]
 VIDEO_EXTENSIONS = [".mkv"]
@@ -18,7 +21,9 @@ class FileSystemElement:
         return f"{type(self).__name__}({self.file_system_path!r})"
 
     def has_season_episode(self) -> bool:
-        return SeasonEpisodeFilter().apply(self)
+        return season_episode_filter(self)
+
+Filter = Callable[[FileSystemElement], bool]
 
 class FileElement(FileSystemElement):
     def __init__(self, path :Path):
@@ -50,8 +55,8 @@ class DirectoryElement(FileSystemElement):
     def get_all_file_system_elements(self) -> list[FileSystemElement]:
         return [FileSystemElement(item) for item in self.file_system_path.iterdir() if item.is_file()]
 
-    def get_all_file_system_elements_with_filter(self, element_filter: FileSystemElementFilter) -> list[FileSystemElement]:
-        return [FileSystemElement(item) for item in self.file_system_path.iterdir() if element_filter.apply(FileSystemElement(item))]
+    def get_all_file_system_elements_with_filter(self, element_filter: Filter) -> list[FileSystemElement]:
+        return [FileSystemElement(item) for item in self.file_system_path.iterdir() if element_filter(FileSystemElement(item))]
 
     def has_subs_directory(self) -> bool:
         subs_dir = self.file_system_path / "#subs"
@@ -59,84 +64,52 @@ class DirectoryElement(FileSystemElement):
 
     def get_subs_directory(self) -> DirectoryElement | None:
         subs_dir = self.file_system_path / "#subs"
-        return DirectoryElement(subs_dir) if subs_dir.exists() and subs_dir.is_dir() else None
+        return DirectoryElement(subs_dir) if subs_dir.is_dir() else None
 
-class FileSystemElementFilter(ABC):
-    @abstractmethod
-    def apply(self, file_system_element: FileSystemElement) -> bool:
-        pass
-
-def file_type_filter(file_types: list[str]) -> Callable[[FileSystemElement], bool]:
+def generate_file_type_filter(file_types: list[str]) -> Filter:
     return lambda file_system_element: file_system_element.file_system_path.suffix.lower() in file_types
 
-class FileTypeFilter(FileSystemElementFilter):
+def generate_video_files_filter() -> Filter:
+    return generate_file_type_filter(VIDEO_EXTENSIONS)
 
-    def __init__(self, file_types: list[str]):
-        self.file_types = file_types
+video_files_filter = generate_video_files_filter()
 
-    def __eq__(self, value: object, /) -> bool:
-        return self.file_types == value.file_types if isinstance(value, FileTypeFilter) else False
+def generate_subs_files_filter() -> Filter:
+    return generate_file_type_filter(SUBS_EXTENSIONS)
 
-    def apply(self, file_system_element :FileSystemElement) -> bool:
-        return file_system_element.file_system_path.suffix.lower() in self.file_types
+subs_files_filter = generate_subs_files_filter()
 
-def video_files_filter() -> Callable[[FileSystemElement], bool]:
-    return file_type_filter(VIDEO_EXTENSIONS)
+def is_video_file(file_system_element: FileSystemElement) -> bool:
+    return video_files_filter(file_system_element)
 
-class VideoFileFilter(FileTypeFilter):
-    def __init__(self) -> None:
-        super().__init__(VIDEO_EXTENSIONS)
+def generate_preferred_subs_files_filter() -> Filter:
+    return generate_file_type_filter(PREFERRED_SUBS_EXTENSIONS)
 
-def subs_files_filter() -> Callable[[FileSystemElement], bool]:
-    return file_type_filter(SUBS_EXTENSIONS)
+preferred_subs_files_filter = generate_preferred_subs_files_filter()
 
-class SubsFileFilter(FileTypeFilter):
-    def __init__(self) -> None:
-        super().__init__(SUBS_EXTENSIONS)
-
-def preferred_subs_files_filter() -> Callable[[FileSystemElement], bool]:
-    return file_type_filter(PREFERRED_SUBS_EXTENSIONS)
-
-class PreferredSubsFileFilter(FileTypeFilter):
-    def __init__(self) -> None:
-        super().__init__(PREFERRED_SUBS_EXTENSIONS)
+def is_preferred_subs_files_filter(file_system_element: FileSystemElement) -> bool:
+    return preferred_subs_files_filter(file_system_element)
 
 SEASON_EPISODE_RE = re.compile(r"s(\d+)e(\d+)", re.IGNORECASE)
 
-def get_season_episode(file_system_element: FileSystemElement) -> tuple[int, int] | None:
+def get_season_episode(file_system_element: FileSystemElement) -> SeasonEpisode | None:
     match = SEASON_EPISODE_RE.search(file_system_element.file_system_path.name)
     return (int(match[1]), int(match[2])) if match else None
 
-def season_episode_filter() -> Callable[[FileSystemElement], bool]:
-    return lambda file_system_element: bool(re.search(r"s\d+e\d+", file_system_element.file_system_path.name, re.IGNORECASE))
+def generate_season_episode_filter() -> Filter:
+    return lambda file_system_element: get_season_episode(file_system_element) is not None
 
-class SeasonEpisodeFilter(FileSystemElementFilter):
-    def apply(self, file_system_element :FileSystemElement) -> bool:
-        return bool(re.search(r"s\d+e\d+", file_system_element.file_system_path.name, re.IGNORECASE))
+season_episode_filter = generate_season_episode_filter()
 
+def is_containing_season_episode(file_system_element: FileSystemElement) -> bool:
+    return season_episode_filter(file_system_element)
 
-def specified_season_episode_filter(specific_season_episode: tuple[int,int]) -> Callable[[FileSystemElement, tuple[int,int]], bool]:
-    return lambda file_system_element, season_episode: get_season_episode(file_system_element) == specific_season_episode
+def generate_specified_season_episode_filter(season_episode: tuple[int,int]) -> Filter:
+    return lambda file_system_element: get_season_episode(file_system_element) == season_episode
 
-class SpecifiedSeasonEpisodeFilter(SeasonEpisodeFilter):
-    def __init__(self, season_episode: tuple[int, int]):
-        super().__init__()
-        self.season_episode = season_episode
+def is_specified_season_episode(file_system_element: FileSystemElement, season_episode: SeasonEpisode) -> bool:
+    return generate_specified_season_episode_filter(season_episode)(file_system_element)
 
-    def apply(self, file_system_element :FileSystemElement) -> bool:
-       season_episode = get_season_episode(file_system_element)
-       if season_episode:
-           return season_episode == self.season_episode
-       else:
-           return False
-
-def composite_filter(filters: list[Callable[[FileSystemElement], bool]]) -> Callable[[FileSystemElement], bool]:
+def generate_composite_filter(filters: list[Filter]) -> Filter:
     return lambda file_system_element: all(f(file_system_element) for f in filters)
 
-
-class CompositeFilter(FileSystemElementFilter):
-    def __init__(self, filters: list[FileSystemElementFilter]):
-        self.filters = filters
-
-    def apply(self, file_system_element :FileSystemElement) -> bool:
-        return all(f.apply(file_system_element) for f in self.filters)

@@ -2,20 +2,36 @@ import logging
 import shutil
 from pathlib import Path
 
-from file_system_element import DirectoryElement, FileSystemElementFilter, SpecifiedSeasonEpisodeFilter, SubsFileFilter, \
-    CompositeFilter, FileElement, SUBS_EXTENSIONS, PreferredSubsFileFilter, get_season_episode, VideoFileFilter, \
-    FileSystemElement
+logger = logging.getLogger(__name__)
+
+from file_system_element import (
+    SeasonEpisode,
+    DirectoryElement,
+    FileElement,
+    SUBS_EXTENSIONS,
+    get_season_episode,
+    FileSystemElement,
+    generate_video_files_filter,
+    generate_subs_files_filter,
+    subs_files_filter,
+    generate_specified_season_episode_filter,
+    season_episode_filter,
+    generate_composite_filter,
+    generate_preferred_subs_files_filter,
+    preferred_subs_files_filter,
+    Filter,
+    is_video_file)
 
 
-def copy_subs_from_dir(from_dir: DirectoryElement, to_dir: DirectoryElement, season_episode: tuple[int, int] | None) -> bool:
+def copy_subs_from_dir(from_dir: DirectoryElement, to_dir: DirectoryElement, season_episode: SeasonEpisode | None) -> bool:
     subs_copied: bool = False
-    filters: list[FileSystemElementFilter] = [SubsFileFilter()]
+    filters: list[Filter] = [subs_files_filter]
     if season_episode is not None:
-        filters.append(SpecifiedSeasonEpisodeFilter(season_episode))
+        filters.append(generate_specified_season_episode_filter(season_episode))
 
-    srt_files_list = from_dir.get_all_file_system_elements_with_filter(CompositeFilter(filters))
+    srt_files_list = from_dir.get_all_file_system_elements_with_filter(generate_composite_filter(filters))
     for srt_file in srt_files_list:
-        logging.info(f'Copying {srt_file}')
+        logger.info('Copying %s', srt_file)
         shutil.copy2(srt_file.file_system_path, to_dir.file_system_path)
         subs_copied = True
 
@@ -28,50 +44,49 @@ def has_subs_for_mkv(mkv_file: FileElement) -> bool:
     return any((mkv_dir.file_system_path / f"{stem}{ext}").is_file() for ext in SUBS_EXTENSIONS)
 
 
-def rename_subs_for_mkv(mkv_file: FileElement, season_episode: tuple[int, int] | None) -> None:
+def choose_subs_file_for_mkv(mkv_file: FileElement, season_episode: SeasonEpisode | None) -> None:
     if has_subs_for_mkv(mkv_file):
-        logging.info(f"Subs already exist for file {mkv_file}")
+        logger.info("Subs already exist for file %s",mkv_file)
         return
     mkv_dir = DirectoryElement(mkv_file.file_system_path.parent)
-    filters: list[FileSystemElementFilter] = [PreferredSubsFileFilter()]
+    filters: list[Filter] = [preferred_subs_files_filter]
     if season_episode is not None:
-        filters.append(SpecifiedSeasonEpisodeFilter(season_episode))
+        filters.append(generate_specified_season_episode_filter(season_episode))
 
-    srt_files_list = mkv_dir.get_all_file_system_elements_with_filter(CompositeFilter(filters))
+    srt_files_list = mkv_dir.get_all_file_system_elements_with_filter(generate_composite_filter(filters))
     if not srt_files_list and season_episode is not None:
-        filters.remove(PreferredSubsFileFilter())
-        filters.append(SubsFileFilter())
-        srt_files_list = mkv_dir.get_all_file_system_elements_with_filter(CompositeFilter(filters))
+        filters.remove(preferred_subs_files_filter)
+        filters.append(subs_files_filter)
+        srt_files_list = mkv_dir.get_all_file_system_elements_with_filter(generate_composite_filter(filters))
 
     if not srt_files_list:
-        logging.info (f"No subs found for file {mkv_file}")
+        logger.info ("No subs found for file %s", mkv_file)
         return
 
-    srt_file = srt_files_list[0]
+    # iterdir() order isn't guaranteed, so pick the first by name
+    srt_file = min(srt_files_list, key=lambda element: element.file_system_path.name)
     destination_file_path = mkv_dir.file_system_path / f"{mkv_file.file_system_path.stem}{srt_file.file_system_path.suffix}"
-    logging.info(f'Using {srt_file}')
+    logger.info('Using %s', srt_file)
     shutil.copy2(srt_file.file_system_path, destination_file_path)
 
 
 class SubsOrganizer:
     def __init__(self, str_path: str):
-        self.str_path = str_path
         self.work_dir = DirectoryElement(Path(str_path))
 
-    def handle_dir_by_str(self) -> None:
+    def run(self) -> None:
         self.handle_dir(self.work_dir)
 
     def handle_dir(self, folder: DirectoryElement) -> None:
-        video_filter = VideoFileFilter()
         video_files = [p for p in folder.file_system_path.rglob("*")
-                       if p.is_file() and video_filter.apply(FileSystemElement(p))]
+                       if p.is_file() and is_video_file(FileSystemElement(p))]
         for video_file in video_files:
             self.handle_mkv_file(FileElement(video_file))
 
     def handle_mkv_file(self, mkv_file: FileElement) -> None:
-        logging.info("-------------------------------------------------------------------------------------------")
-        logging.info(f"File: {mkv_file}")
-        logging.info(f"Directory: {mkv_file.file_system_path.parent}")
+        logger.info("-------------------------------------------------------------------------------------------")
+        logger.info("File: %s", mkv_file)
+        logger.info("Directory: %s",mkv_file.file_system_path.parent)
         mkv_dir = DirectoryElement(mkv_file.file_system_path.parent)
         season_episode = get_season_episode(mkv_file)
         subs_copied: bool = False
@@ -85,8 +100,11 @@ class SubsOrganizer:
             if mkv_file.file_system_path.parent != d:
                 subs_copied = copy_subs_from_dir(d_dir_element, mkv_dir, season_episode) or subs_copied
 
-        rename_subs_for_mkv(mkv_file, season_episode)
-        logging.info("-------------------------------------------------------------------------------------------")
+        if not(subs_copied):
+            logger.info("No subs found for file %s",mkv_file)
+
+        choose_subs_file_for_mkv(mkv_file, season_episode)
+        logger.info("-------------------------------------------------------------------------------------------")
 
 
 
