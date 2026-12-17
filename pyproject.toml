@@ -2,3 +2,19 @@
 # Let tests import FileSystemElement and SubsOrganizer from the project folder.
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subscopy"
+version = "0.1.0"
+description = "Copy matching subtitle files next to MKV videos"
+requires-python = ">=3.14"
+
+[project.scripts]
+subscopy = "subscopy:main"
+
+[tool.setuptools]
+py-modules = ["subscopy", "subs_organizer", "file_system_element"]

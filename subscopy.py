@@ -5,7 +5,7 @@ from pathlib import Path
 
 from subs_organizer import SubsOrganizer
 
-if __name__ == '__main__':
+def main() -> None:
     logging.basicConfig(
         level=logging.DEBUG, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=[
@@ -25,5 +25,8 @@ if __name__ == '__main__':
     if Path(work_dir_str).is_dir():
         SubsOrganizer(work_dir_str).run()
     logger.info("===Completed!===")
+
+if __name__ == '__main__':
+    main()
 
 
